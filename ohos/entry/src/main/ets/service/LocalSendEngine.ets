@@ -493,11 +493,11 @@ export class LocalSendEngine {
       if (!uris || uris.length === 0) {
         return false;
       }
-      const destFile = fileIo.openSync(uris[0], fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.TRUNC);
+      const destFile: fileIo.File = await fileIo.open(uris[0], fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.TRUNC);
       try {
-        fileIo.copyFileSync(record.savedPath, destFile.fd);
+        await fileIo.copyFile(record.savedPath, destFile.fd);
       } finally {
-        fileIo.closeSync(destFile.fd);
+        await fileIo.close(destFile.fd);
       }
       return true;
     } catch (err) {

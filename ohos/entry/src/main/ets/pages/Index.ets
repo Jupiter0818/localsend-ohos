@@ -12,6 +12,32 @@ import { ReceiveTab } from './ReceiveTab';
 import { SendTab } from './SendTab';
 import { SettingsTab } from './SettingsTab';
 
+class IncomingFileSource implements IDataSource {
+  private files: IncomingFileInfo[] = [];
+  private listeners: Set<DataChangeListener> = new Set<DataChangeListener>();
+
+  totalCount(): number {
+    return this.files.length;
+  }
+
+  getData(index: number): IncomingFileInfo {
+    return this.files[index];
+  }
+
+  registerDataChangeListener(listener: DataChangeListener): void {
+    this.listeners.add(listener);
+  }
+
+  unregisterDataChangeListener(listener: DataChangeListener): void {
+    this.listeners.delete(listener);
+  }
+
+  setFiles(files: IncomingFileInfo[]): void {
+    this.files = files;
+    this.listeners.forEach((listener: DataChangeListener) => listener.onDataReloaded());
+  }
+}
+
 @Entry
 @Component
 struct Index {
@@ -33,8 +59,10 @@ struct Index {
   @StorageProp(STORAGE_ERROR_MSG) errorMsg: string = '';
 
   private tabsController: TabsController = new TabsController();
+  private incomingFiles: IncomingFileSource = new IncomingFileSource();
 
   onIncomingChanged(): void {
+    this.incomingFiles.setFiles(this.incomingRequest?.files ?? []);
     this.showIncomingSheet = this.incomingRequest !== null;
   }
 
@@ -76,9 +104,9 @@ struct Index {
           .fontColor($r('sys.color.font_secondary'))
           .width('100%')
 
-        Scroll() {
-          Column() {
-            ForEach(this.incomingRequest.files, (f: IncomingFileInfo, index: number) => {
+        List() {
+          LazyForEach(this.incomingFiles, (f: IncomingFileInfo) => {
+            ListItem() {
               Row({ space: 10 }) {
                 SymbolGlyph($r('sys.symbol.doc_text'))
                   .fontSize(18)
@@ -95,18 +123,13 @@ struct Index {
               }
               .width('100%')
               .padding({ left: 14, right: 14, top: 12, bottom: 12 })
-
-              if (this.incomingRequest && index < this.incomingRequest.files.length - 1) {
-                Divider()
-                  .color($r('sys.color.comp_divider'))
-                  .margin({ left: 42, right: 14 })
-              }
-            }, (f: IncomingFileInfo) => f.id)
-          }
-          .width('100%')
-          .backgroundColor($r('sys.color.comp_background_list_card'))
-          .borderRadius(16)
+            }
+          }, (f: IncomingFileInfo) => f.id)
         }
+        .width('100%')
+        .divider({ strokeWidth: 1, color: $r('sys.color.comp_divider'), startMargin: 42, endMargin: 14 })
+        .backgroundColor($r('sys.color.comp_background_list_card'))
+        .borderRadius(16)
         .constraintSize({ maxHeight: 220 })
 
         Row({ space: 12 }) {
