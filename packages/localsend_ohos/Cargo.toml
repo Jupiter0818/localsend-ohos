@@ -1,0 +1,32 @@
+[workspace]
+
+[package]
+name = "localsend_ohos"
+version = "0.1.0"
+edition = "2021"
+description = "HarmonyOS NEXT (OHOS) NAPI-RS bindings for LocalSend core"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+anyhow = "1.0"
+bytes = "1.12"
+if-addrs = "0.15"
+localsend = { path = "../core", features = ["crypto", "discovery", "http", "multicast"] }
+napi-derive-ohos = "1"
+napi-ohos = { version = "1", default-features = false, features = ["async", "tokio_rt", "napi8", "serde-json"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tokio = { version = "1", features = ["full"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+tracing = "0.1"
+uuid = { version = "1", features = ["v4"] }
+
+[build-dependencies]
+napi-build-ohos = "1"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

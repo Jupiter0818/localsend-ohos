@@ -1,0 +1,27 @@
+# HarmonyOS signing configs & certificates (PRIVATE — NEVER COMMIT)
+.sign/
+*.p12
+*.p7b
+*.cer
+*.csr
+*.keystore
+*.jks
+
+# DevEco Studio & Hvigor caches
+.idea/
+.hvigor/
+local.properties
+.DS_Store
+
+# Dependencies & build outputs
+oh_modules/
+entry/oh_modules/
+build/
+entry/build/
+*.hap
+*.app
+*.hsp
+*.har
+
+# Compiled Rust native libraries (rebuilt via ./build_rust.sh)
+entry/libs/
