@@ -27,6 +27,7 @@ export struct SendTab {
   @State manualHttps: boolean = true;
   @State pinInput: string = '';
   @State scanning: boolean = false;
+  @State readingFiles: boolean = false;
 
   onPinPromptChanged(): void {
     this.showPinSheet = this.pinPrompt !== null;
@@ -70,7 +71,7 @@ export struct SendTab {
       const options = new picker.DocumentSelectOptions();
       options.maxSelectNumber = 20;
       const uris: string[] = await docPicker.select(options);
-      this.appendUris(uris);
+      await this.appendUris(uris);
     } catch (err) {
       this.showToast(`选择文件取消或失败: ${String(err)}`);
     }
@@ -84,34 +85,46 @@ export struct SendTab {
       options.maxSelectNumber = 20;
       const result = await photoPicker.select(options);
       if (result && result.photoUris && result.photoUris.length > 0) {
-        this.appendUris(result.photoUris);
+        await this.appendUris(result.photoUris);
       }
     } catch (err) {
       this.showToast(`选择相册取消或失败: ${String(err)}`);
     }
   }
 
-  private appendUris(uris: string[]): void {
-    const added: PendingSendFile[] = [];
-    for (const uri of uris) {
-      let size = 0;
+  private async readFileSize(uri: string): Promise<number> {
+    try {
+      const file: fileIo.File = await fileIo.open(uri, fileIo.OpenMode.READ_ONLY);
       try {
-        const f = fileIo.openSync(uri, fileIo.OpenMode.READ_ONLY);
-        size = fileIo.statSync(f.fd).size;
-        fileIo.closeSync(f.fd);
-      } catch (_e) {
-        size = 0;
+        return (await fileIo.stat(file.fd)).size;
+      } finally {
+        await fileIo.close(file.fd);
       }
-      const rawName = decodeURIComponent(uri.split('/').pop() ?? `file_${Date.now()}`);
-      added.push({
-        id: `${Date.now()}_${Math.random().toString(36).substring(2, 8)}`,
-        fileName: rawName,
-        size,
-        fileType: inferMimeType(rawName),
-        uri
-      });
+    } catch (_e) {
+      return 0;
     }
-    LocalSendEngine.getInstance().addPendingSendFiles(added);
+  }
+
+  private async appendUris(uris: string[]): Promise<void> {
+    this.readingFiles = true;
+    try {
+      const added: PendingSendFile[] = [];
+      for (const uri of uris) {
+        const size: number = await this.readFileSize(uri);
+        const rawName: string = decodeURIComponent(uri.split('/').pop() ?? `file_${Date.now()}`);
+        const item: PendingSendFile = {
+          id: `${Date.now()}_${Math.random().toString(36).substring(2, 8)}`,
+          fileName: rawName,
+          size,
+          fileType: inferMimeType(rawName),
+          uri
+        };
+        added.push(item);
+      }
+      LocalSendEngine.getInstance().addPendingSendFiles(added);
+    } finally {
+      this.readingFiles = false;
+    }
   }
 
   private addTextMessage(): void {
@@ -169,6 +182,10 @@ export struct SendTab {
   }
 
   private async sendToPeer(peer: PeerDevice): Promise<void> {
+    if (this.readingFiles) {
+      this.showToast('正在读取所选文件，请稍候');
+      return;
+    }
     if (this.selectedFiles.length === 0) {
       this.showToast('请先选择要发送的文件、相册或文本');
       return;
@@ -434,6 +451,7 @@ export struct SendTab {
           })
         }
         .width('100%')
+        .enabled(!this.readingFiles)
 
         // Pending Send Queue
         if (this.selectedFiles.length > 0) {
@@ -447,6 +465,7 @@ export struct SendTab {
               Text('清空')
                 .fontSize(13)
                 .fontColor($r('sys.color.warning'))
+                .enabled(!this.readingFiles)
                 .onClick(() => this.confirmClearQueue())
             }
             .width('100%')
