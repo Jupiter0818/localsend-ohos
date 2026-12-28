@@ -1,0 +1,16 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "LocalSend HarmonyOS NEXT"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "LocalSend LAN file sharing"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "LocalSend"
+    }
+  ]
+}

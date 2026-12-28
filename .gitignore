@@ -1,0 +1,26 @@
+# macOS / IDE
+.DS_Store
+.idea/
+
+# Rust build outputs
+/target/
+packages/localsend_ohos/target/
+packages/localsend_ohos/dist/
+
+# HarmonyOS signing configs & build caches (PRIVATE)
+ohos/.sign/
+ohos/.hvigor/
+ohos/.idea/
+ohos/oh_modules/
+ohos/entry/oh_modules/
+ohos/build/
+ohos/entry/build/
+ohos/entry/libs/
+*.p12
+*.p7b
+*.cer
+*.csr
+*.hap
+*.app
+*.hsp
+*.har
