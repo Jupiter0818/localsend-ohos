@@ -5,6 +5,15 @@ export interface SecurityContext {
   certificateHash: string;
 }
 
+export interface WebShareFile {
+  id: string;
+  fileName: string;
+  size: number;
+  fileType: string;
+  path?: string;
+  textContent?: string;
+}
+
 export interface ServerConfig {
   port: number;
   alias: string;
@@ -16,6 +25,9 @@ export interface ServerConfig {
   privateKeyPem?: string;
   pin?: string;
   verifyChecksums?: boolean;
+  webMode?: string;
+  webFiles?: Array<WebShareFile>;
+  webPin?: string;
 }
 
 export interface OhosDiscoveryConfig {

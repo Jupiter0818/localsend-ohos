@@ -1,6 +1,6 @@
 import { preferences } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
-import { AppSettings, generateRandomAlias, PeerDevice, StoredSecurityContext } from '../model/Types';
+import { AppSettings, generateRandomAlias, PeerDevice, ReceivedRecord, StoredSecurityContext } from '../model/Types';
 import localsendNative from 'liblocalsend_ohos.so';
 
 const PREF_NAME = 'localsend_prefs';
@@ -10,8 +10,10 @@ const KEY_HTTPS = 'https';
 const KEY_QUICK_SAVE = 'quickSave';
 const KEY_THEME_MODE = 'themeMode';
 const KEY_PIN = 'pin';
+const KEY_LANGUAGE = 'language';
 const KEY_CERT = 'securityContext';
 const KEY_FAVORITES = 'favorites';
+const KEY_RECEIVED_HISTORY = 'receivedHistory';
 
 export class SettingsService {
   private pref: preferences.Preferences | null = null;
@@ -28,7 +30,8 @@ export class SettingsService {
         https: true,
         quickSave: false,
         themeMode: 'system',
-        pin: ''
+        pin: '',
+        language: 'system'
       };
     }
 
@@ -44,6 +47,7 @@ export class SettingsService {
     const quickSave = await this.pref.get(KEY_QUICK_SAVE, false) as boolean;
     const themeMode = await this.pref.get(KEY_THEME_MODE, 'system') as string;
     const pin = await this.pref.get(KEY_PIN, '') as string;
+    const language = await this.pref.get(KEY_LANGUAGE, 'system') as string;
 
     return {
       alias,
@@ -51,7 +55,8 @@ export class SettingsService {
       https,
       quickSave,
       themeMode,
-      pin
+      pin,
+      language
     };
   }
 
@@ -65,6 +70,7 @@ export class SettingsService {
     await this.pref.put(KEY_QUICK_SAVE, settings.quickSave);
     await this.pref.put(KEY_THEME_MODE, settings.themeMode);
     await this.pref.put(KEY_PIN, settings.pin);
+    await this.pref.put(KEY_LANGUAGE, settings.language);
     await this.pref.flush();
   }
 
@@ -90,6 +96,36 @@ export class SettingsService {
     }
     try {
       await this.pref.put(KEY_FAVORITES, JSON.stringify(favorites));
+      await this.pref.flush();
+    } catch (_err) {
+      // ignore
+    }
+  }
+
+  async loadReceivedHistory(): Promise<ReceivedRecord[]> {
+    if (!this.pref) {
+      return [];
+    }
+    try {
+      const raw = await this.pref.get(KEY_RECEIVED_HISTORY, '') as string;
+      if (!raw || raw.length === 0) {
+        return [];
+      }
+      const list = JSON.parse(raw) as ReceivedRecord[];
+      return Array.isArray(list) ? list : [];
+    } catch (_err) {
+      return [];
+    }
+  }
+
+  async saveReceivedHistory(records: ReceivedRecord[]): Promise<void> {
+    if (!this.pref) {
+      return;
+    }
+    try {
+      // Keep latest 100 entries to stay lightweight
+      const trimmed = records.slice(0, 100);
+      await this.pref.put(KEY_RECEIVED_HISTORY, JSON.stringify(trimmed));
       await this.pref.flush();
     } catch (_err) {
       // ignore

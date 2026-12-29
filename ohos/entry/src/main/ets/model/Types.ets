@@ -5,6 +5,7 @@ export interface AppSettings {
   quickSave: boolean;
   themeMode: string; // 'system' | 'light' | 'dark'
   pin: string; // empty string means no PIN required
+  language: string; // 'system' | 'zh' | 'en'
 }
 
 export interface StoredSecurityContext {
@@ -71,7 +72,15 @@ export interface TransferProgressState {
   completedFiles: number;
   totalFiles: number;
   progress: number; // 0..100
+  speedText: string; // e.g. '42.5 MB/s'
   statusMessage: string;
+}
+
+export interface WebShareState {
+  active: boolean;
+  mode: string; // 'disabled' | 'download' | 'upload'
+  url: string;
+  fileCount: number;
 }
 
 export interface PinPromptRequest {
@@ -90,6 +99,50 @@ export function formatBytes(bytes: number): string {
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   }
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+export function formatSpeed(bytesPerSec: number): string {
+  if (bytesPerSec <= 0) {
+    return '';
+  }
+  return `${formatBytes(Math.round(bytesPerSec))}/s`;
+}
+
+export function isMediaFile(fileName: string): string {
+  const lower = fileName.toLowerCase();
+  if (
+    lower.endsWith('.jpg') ||
+    lower.endsWith('.jpeg') ||
+    lower.endsWith('.png') ||
+    lower.endsWith('.webp') ||
+    lower.endsWith('.gif') ||
+    lower.endsWith('.heic') ||
+    lower.endsWith('.heif') ||
+    lower.endsWith('.bmp')
+  ) {
+    return 'image';
+  }
+  if (
+    lower.endsWith('.mp4') ||
+    lower.endsWith('.mov') ||
+    lower.endsWith('.mkv') ||
+    lower.endsWith('.avi') ||
+    lower.endsWith('.webm')
+  ) {
+    return 'video';
+  }
+  return '';
+}
+
+export function formatFingerprint(fp: string): string {
+  if (!fp || fp.length === 0) {
+    return '--';
+  }
+  const chunks: string[] = [];
+  for (let i = 0; i < fp.length; i += 4) {
+    chunks.push(fp.substring(i, Math.min(i + 4, fp.length)));
+  }
+  return chunks.join(' ');
 }
 
 export function generateRandomAlias(): string {

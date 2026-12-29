@@ -65,6 +65,7 @@ export default class EntryAbility extends UIAbility {
 
       try {
         const mainWindow = windowStage.getMainWindowSync();
+        LocalSendEngine.getInstance().setMainWindow(mainWindow);
         mainWindow.setWindowLayoutFullScreen(true).then(() => {
           this.updateSafeArea(mainWindow);
         }).catch((fsErr: Error) => {

@@ -1,13 +1,17 @@
 import { common } from '@kit.AbilityKit';
+import { curves } from '@kit.ArkUI';
 import { fileIo, picker } from '@kit.CoreFileKit';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
+import { AppStrings, getStrings } from '../i18n/Strings';
 import { formatBytes, inferMimeType, PeerDevice, PendingSendFile, PinPromptRequest } from '../model/Types';
 import {
   LocalSendEngine,
   STORAGE_BOTTOM_SAFE_AREA,
+  STORAGE_LANGUAGE,
   STORAGE_PEERS,
   STORAGE_PENDING_SEND_FILES,
-  STORAGE_PIN_PROMPT
+  STORAGE_PIN_PROMPT,
+  STORAGE_TOP_SAFE_AREA
 } from '../service/LocalSendEngine';
 
 @Component
@@ -15,7 +19,9 @@ export struct SendTab {
   @StorageProp(STORAGE_PEERS) peers: PeerDevice[] = [];
   @StorageProp(STORAGE_PENDING_SEND_FILES) selectedFiles: PendingSendFile[] = [];
   @StorageProp(STORAGE_PIN_PROMPT) @Watch('onPinPromptChanged') pinPrompt: PinPromptRequest | null = null;
+  @StorageProp(STORAGE_TOP_SAFE_AREA) topSafeArea: number = 0;
   @StorageProp(STORAGE_BOTTOM_SAFE_AREA) bottomSafeArea: number = 0;
+  @StorageProp(STORAGE_LANGUAGE) language: string = 'system';
 
   @State showTextSheet: boolean = false;
   @State showManualSheet: boolean = false;
@@ -27,6 +33,12 @@ export struct SendTab {
   @State manualHttps: boolean = true;
   @State pinInput: string = '';
   @State scanning: boolean = false;
+  @State scanRotateAngle: number = 0;
+  @State pressedTile: number = -1;
+
+  private s(): AppStrings {
+    return getStrings(this.language);
+  }
 
   onPinPromptChanged(): void {
     this.showPinSheet = this.pinPrompt !== null;
@@ -50,11 +62,11 @@ export struct SendTab {
       autoCancel: true,
       alignment: DialogAlignment.Center,
       primaryButton: {
-        value: '取消',
+        value: this.s().cancelBtn,
         action: () => {}
       },
       secondaryButton: {
-        value: '清空',
+        value: this.s().clearBtn,
         fontColor: $r('sys.color.warning'),
         action: () => {
           LocalSendEngine.getInstance().clearPendingSendFiles();
@@ -164,6 +176,13 @@ export struct SendTab {
 
   private async refreshPeers(): Promise<void> {
     this.scanning = true;
+    try {
+      this.getUIContext().animateTo({ duration: 700, curve: Curve.EaseInOut }, () => {
+        this.scanRotateAngle += 360;
+      });
+    } catch (_e) {
+      // ignore
+    }
     await LocalSendEngine.getInstance().refreshNearbyDevices();
     this.scanning = false;
   }
@@ -182,6 +201,14 @@ export struct SendTab {
       return $r('sys.symbol.phone');
     }
     return $r('sys.symbol.wifi');
+  }
+
+  private totalSelectedBytes(): number {
+    let total = 0;
+    for (const f of this.selectedFiles) {
+      total += f.size;
+    }
+    return total;
   }
 
   @Builder
@@ -296,336 +323,507 @@ export struct SendTab {
   }
 
   build() {
-    Scroll() {
-      Column({ space: 16 }) {
-        // Large Title Header
-        Row({ space: 10 }) {
-          Text('发送')
-            .fontSize(30)
-            .fontWeight(FontWeight.Bold)
-            .fontColor($r('sys.color.font_primary'))
-          Blank()
-
-          Button({ type: ButtonType.Circle }) {
-            SymbolGlyph($r('sys.symbol.plus'))
-              .fontSize(20)
-              .fontColor([$r('sys.color.font_primary')])
-          }
-          .width(40)
-          .height(40)
-          .backgroundColor($r('sys.color.comp_background_list_card'))
-          .onClick(() => {
-            this.showManualSheet = true;
-          })
-          .bindSheet($$this.showManualSheet, this.manualPeerSheet(), {
-            title: { title: '手动添加设备' },
-            showClose: true,
-            detents: [SheetSize.FIT_CONTENT],
-            dragBar: true,
-            blurStyle: BlurStyle.COMPONENT_ULTRA_THICK,
-            backgroundColor: Color.Transparent
-          })
-
-          Button({ type: ButtonType.Circle }) {
-            SymbolGlyph($r('sys.symbol.arrow_clockwise'))
-              .fontSize(20)
-              .fontColor([$r('sys.color.font_primary')])
-          }
-          .width(40)
-          .height(40)
-          .backgroundColor($r('sys.color.comp_background_list_card'))
-          .enabled(!this.scanning)
-          .onClick(() => this.refreshPeers())
-        }
+    Stack({ alignContent: Alignment.Top }) {
+      // Static ambient top-right glow cached as a GPU layer
+      Column()
         .width('100%')
-        .padding({ left: 4, right: 4, top: 8, bottom: 4 })
+        .height(300)
+        .radialGradient({
+          center: ['78%', '12%'],
+          radius: '90%',
+          colors: [
+            ['#240A59F7', 0.0],
+            ['#1000B4AA', 0.48],
+            ['#00000000', 1.0]
+          ]
+        })
+        .renderGroup(true)
 
-        // Quick Action 3-Tile Row: 文件 / 相册 / 文本
-        Row({ space: 10 }) {
-          Column({ space: 8 }) {
-            Column() {
-              SymbolGlyph($r('sys.symbol.folder'))
-                .fontSize(22)
-                .fontColor([$r('sys.color.brand')])
-            }
-            .width(42)
-            .height(42)
-            .borderRadius(14)
-            .backgroundColor($r('sys.color.comp_background_tertiary'))
-            .justifyContent(FlexAlign.Center)
-
-            Text('文件')
-              .fontSize(15)
-              .fontWeight(FontWeight.Medium)
+      Scroll() {
+        Column({ space: 18 }) {
+          // Header: Large Bold Title + Optical Glass Circle Actions
+          Row({ space: 10 }) {
+            Text(this.s().tabSend)
+              .fontSize(30)
+              .fontWeight(FontWeight.Bold)
               .fontColor($r('sys.color.font_primary'))
-            Text('多选文档')
-              .fontSize(11)
-              .fontColor($r('sys.color.font_secondary'))
-          }
-          .layoutWeight(1)
-          .padding(14)
-          .backgroundColor($r('sys.color.comp_background_list_card'))
-          .borderRadius(20)
-          .alignItems(HorizontalAlign.Center)
-          .onClick(() => this.pickFiles())
-
-          Column({ space: 8 }) {
-            Column() {
-              SymbolGlyph($r('sys.symbol.doc_text'))
-                .fontSize(22)
-                .fontColor([$r('sys.color.brand')])
-            }
-            .width(42)
-            .height(42)
-            .borderRadius(14)
-            .backgroundColor($r('sys.color.comp_background_tertiary'))
-            .justifyContent(FlexAlign.Center)
-
-            Text('相册')
-              .fontSize(15)
-              .fontWeight(FontWeight.Medium)
-              .fontColor($r('sys.color.font_primary'))
-            Text('图片视频')
-              .fontSize(11)
-              .fontColor($r('sys.color.font_secondary'))
-          }
-          .layoutWeight(1)
-          .padding(14)
-          .backgroundColor($r('sys.color.comp_background_list_card'))
-          .borderRadius(20)
-          .alignItems(HorizontalAlign.Center)
-          .onClick(() => this.pickPhotos())
-
-          Column({ space: 8 }) {
-            Column() {
-              SymbolGlyph($r('sys.symbol.message'))
-                .fontSize(22)
-                .fontColor([$r('sys.color.brand')])
-            }
-            .width(42)
-            .height(42)
-            .borderRadius(14)
-            .backgroundColor($r('sys.color.comp_background_tertiary'))
-            .justifyContent(FlexAlign.Center)
-
-            Text('文本')
-              .fontSize(15)
-              .fontWeight(FontWeight.Medium)
-              .fontColor($r('sys.color.font_primary'))
-            Text('跨端快传')
-              .fontSize(11)
-              .fontColor($r('sys.color.font_secondary'))
-          }
-          .layoutWeight(1)
-          .padding(14)
-          .backgroundColor($r('sys.color.comp_background_list_card'))
-          .borderRadius(20)
-          .alignItems(HorizontalAlign.Center)
-          .onClick(() => {
-            this.showTextSheet = true;
-          })
-          .bindSheet($$this.showTextSheet, this.textComposerSheet(), {
-            title: { title: '发送文本消息' },
-            showClose: true,
-            detents: [SheetSize.FIT_CONTENT],
-            dragBar: true,
-            blurStyle: BlurStyle.COMPONENT_ULTRA_THICK,
-            backgroundColor: Color.Transparent
-          })
-        }
-        .width('100%')
-
-        // Pending Send Queue
-        if (this.selectedFiles.length > 0) {
-          Column({ space: 8 }) {
-            Row() {
-              Text(`待发送 (${this.selectedFiles.length})`)
-                .fontSize(14)
-                .fontWeight(FontWeight.Medium)
-                .fontColor($r('sys.color.font_secondary'))
-              Blank()
-              Text('清空')
-                .fontSize(13)
-                .fontColor($r('sys.color.warning'))
-                .onClick(() => this.confirmClearQueue())
-            }
-            .width('100%')
-            .padding({ left: 8, right: 8 })
-
-            Column() {
-              ForEach(this.selectedFiles, (f: PendingSendFile, index: number) => {
-                Row({ space: 12 }) {
-                  SymbolGlyph(f.textContent !== undefined ? $r('sys.symbol.message') : $r('sys.symbol.doc_text'))
-                    .fontSize(20)
-                    .fontColor([$r('sys.color.brand')])
-
-                  Column({ space: 2 }) {
-                    Text(f.textContent !== undefined ? f.textContent : f.fileName)
-                      .fontSize(15)
-                      .fontColor($r('sys.color.font_primary'))
-                      .maxLines(1)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                    Text(formatBytes(f.size))
-                      .fontSize(12)
-                      .fontColor($r('sys.color.font_secondary'))
-                  }
-                  .alignItems(HorizontalAlign.Start)
-                  .layoutWeight(1)
-
-                  Button({ type: ButtonType.Circle }) {
-                    SymbolGlyph($r('sys.symbol.xmark'))
-                      .fontSize(14)
-                      .fontColor([$r('sys.color.font_secondary')])
-                  }
-                  .width(28)
-                  .height(28)
-                  .backgroundColor($r('sys.color.comp_background_tertiary'))
-                  .onClick(() => LocalSendEngine.getInstance().removePendingSendFile(f.id))
-                }
-                .width('100%')
-                .padding({ left: 16, right: 16, top: 12, bottom: 12 })
-
-                if (index < this.selectedFiles.length - 1) {
-                  Divider()
-                    .color($r('sys.color.comp_divider'))
-                    .margin({ left: 48, right: 16 })
-                }
-              }, (f: PendingSendFile) => f.id)
-            }
-            .width('100%')
-            .backgroundColor($r('sys.color.comp_background_list_card'))
-            .borderRadius(20)
-          }
-          .width('100%')
-        }
-
-        // Nearby Devices Section
-        Column({ space: 10 }) {
-          Row() {
-            Text('附近与收藏设备')
-              .fontSize(14)
-              .fontWeight(FontWeight.Medium)
-              .fontColor($r('sys.color.font_secondary'))
             Blank()
-            Text(this.scanning ? '正在扫描...' : '点击设备即可发送')
-              .fontSize(12)
-              .fontColor($r('sys.color.font_tertiary'))
+
+            Button({ type: ButtonType.Circle }) {
+              SymbolGlyph($r('sys.symbol.plus'))
+                .fontSize(19)
+                .fontColor([$r('sys.color.font_primary')])
+            }
+            .width(42)
+            .height(42)
+            .backgroundColor(Color.Transparent)
+            .backgroundBlurStyle(BlurStyle.COMPONENT_THIN, {
+              colorMode: ThemeColorMode.SYSTEM,
+              adaptiveColor: AdaptiveColor.DEFAULT
+            })
+            .border({ width: 0.7, color: $r('sys.color.comp_divider') })
+            .shadow(ShadowStyle.OUTER_DEFAULT_XS)
+            .onClick(() => {
+              this.showManualSheet = true;
+            })
+
+            Button({ type: ButtonType.Circle }) {
+              SymbolGlyph($r('sys.symbol.arrow_clockwise'))
+                .fontSize(19)
+                .fontColor([$r('sys.color.font_primary')])
+                .rotate({ angle: this.scanRotateAngle })
+            }
+            .width(42)
+            .height(42)
+            .backgroundColor(Color.Transparent)
+            .backgroundBlurStyle(BlurStyle.COMPONENT_THIN, {
+              colorMode: ThemeColorMode.SYSTEM,
+              adaptiveColor: AdaptiveColor.DEFAULT
+            })
+            .border({ width: 0.7, color: $r('sys.color.comp_divider') })
+            .shadow(ShadowStyle.OUTER_DEFAULT_XS)
+            .enabled(!this.scanning)
+            .onClick(() => this.refreshPeers())
           }
           .width('100%')
-          .padding({ left: 8, right: 8 })
+          .padding({ left: 4, right: 4 })
 
-          if (this.peers.length === 0) {
-            Column({ space: 10 }) {
-              SymbolGlyph($r('sys.symbol.wifi'))
-                .fontSize(32)
-                .fontColor([$r('sys.color.font_tertiary')])
-              Text('暂未发现附近设备')
-                .fontSize(15)
-                .fontWeight(FontWeight.Medium)
-                .fontColor($r('sys.color.font_secondary'))
-              Text('请确认双方连接同一 Wi-Fi，可点右上角刷新扫描或点击 + 手动添加 IP')
-                .fontSize(12)
-                .fontColor($r('sys.color.font_tertiary'))
-                .textAlign(TextAlign.Center)
+          // Bento Glass Action Zone: 2 Primary Hero Cards + 1 Slim Text Bar
+          Column({ space: 12 }) {
+            Row({ space: 12 }) {
+              // Hero Card 1: Files
+              Column({ space: 12 }) {
+                Column() {
+                  SymbolGlyph($r('sys.symbol.folder'))
+                    .fontSize(24)
+                    .fontColor(['#0A59F7'])
+                }
+                .width(46)
+                .height(46)
+                .borderRadius(15)
+                .backgroundColor('#1A0A59F7')
+                .justifyContent(FlexAlign.Center)
+
+                Column({ space: 2 }) {
+                  Text(this.s().fileTile)
+                    .fontSize(17)
+                    .fontWeight(FontWeight.Bold)
+                    .fontColor($r('sys.color.font_primary'))
+                  Text(this.s().fileTileSub)
+                    .fontSize(12)
+                    .fontColor($r('sys.color.font_secondary'))
+                }
+                .alignItems(HorizontalAlign.Start)
+              }
+              .layoutWeight(1)
+              .padding(16)
+              .alignItems(HorizontalAlign.Start)
+              .backgroundColor($r('sys.color.comp_background_list_card'))
+              .opacity(0.94)
+              .borderRadius(22)
+              .border({ width: 0.6, color: $r('sys.color.comp_divider') })
+              .shadow(ShadowStyle.OUTER_DEFAULT_XS)
+              .scale({
+                x: this.pressedTile === 0 ? 0.95 : 1.0,
+                y: this.pressedTile === 0 ? 0.95 : 1.0
+              })
+              .animation({ curve: curves.springMotion(0.3, 0.75) })
+              .onTouch((e: TouchEvent) => {
+                if (e.type === TouchType.Down) {
+                  this.pressedTile = 0;
+                } else if (e.type === TouchType.Up || e.type === TouchType.Cancel) {
+                  this.pressedTile = -1;
+                }
+              })
+              .onClick(() => this.pickFiles())
+
+              // Hero Card 2: Gallery
+              Column({ space: 12 }) {
+                Column() {
+                  SymbolGlyph($r('sys.symbol.doc_text'))
+                    .fontSize(24)
+                    .fontColor(['#00A896'])
+                }
+                .width(46)
+                .height(46)
+                .borderRadius(15)
+                .backgroundColor('#1A00A896')
+                .justifyContent(FlexAlign.Center)
+
+                Column({ space: 2 }) {
+                  Text(this.s().galleryTile)
+                    .fontSize(17)
+                    .fontWeight(FontWeight.Bold)
+                    .fontColor($r('sys.color.font_primary'))
+                  Text(this.s().galleryTileSub)
+                    .fontSize(12)
+                    .fontColor($r('sys.color.font_secondary'))
+                }
+                .alignItems(HorizontalAlign.Start)
+              }
+              .layoutWeight(1)
+              .padding(16)
+              .alignItems(HorizontalAlign.Start)
+              .backgroundColor($r('sys.color.comp_background_list_card'))
+              .opacity(0.94)
+              .borderRadius(22)
+              .border({ width: 0.6, color: $r('sys.color.comp_divider') })
+              .shadow(ShadowStyle.OUTER_DEFAULT_XS)
+              .scale({
+                x: this.pressedTile === 1 ? 0.95 : 1.0,
+                y: this.pressedTile === 1 ? 0.95 : 1.0
+              })
+              .animation({ curve: curves.springMotion(0.3, 0.75) })
+              .onTouch((e: TouchEvent) => {
+                if (e.type === TouchType.Down) {
+                  this.pressedTile = 1;
+                } else if (e.type === TouchType.Up || e.type === TouchType.Cancel) {
+                  this.pressedTile = -1;
+                }
+              })
+              .onClick(() => this.pickPhotos())
             }
             .width('100%')
-            .padding({ top: 32, bottom: 32, left: 16, right: 16 })
-            .backgroundColor($r('sys.color.comp_background_list_card'))
-            .borderRadius(20)
-            .alignItems(HorizontalAlign.Center)
-          } else {
-            Column() {
-              ForEach(this.peers, (peer: PeerDevice, index: number) => {
-                Row({ space: 10 }) {
-                  Column() {
-                    SymbolGlyph(this.deviceSymbol(peer.deviceType))
-                      .fontSize(22)
-                      .fontColor([$r('sys.color.brand')])
-                  }
-                  .width(44)
-                  .height(44)
-                  .borderRadius(14)
-                  .backgroundColor($r('sys.color.comp_background_tertiary'))
-                  .justifyContent(FlexAlign.Center)
 
-                  Column({ space: 3 }) {
-                    Row({ space: 6 }) {
-                      Text(peer.alias)
-                        .fontSize(16)
+            // Slim Glass Row: Text / Clipboard
+            Row({ space: 12 }) {
+              Column() {
+                SymbolGlyph($r('sys.symbol.message'))
+                  .fontSize(20)
+                  .fontColor(['#7C5CFF'])
+              }
+              .width(38)
+              .height(38)
+              .borderRadius(12)
+              .backgroundColor('#1A7C5CFF')
+              .justifyContent(FlexAlign.Center)
+
+              Column({ space: 2 }) {
+                Text(this.s().textTile)
+                  .fontSize(15)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor($r('sys.color.font_primary'))
+                Text(this.s().textTileSub)
+                  .fontSize(12)
+                  .fontColor($r('sys.color.font_secondary'))
+              }
+              .alignItems(HorizontalAlign.Start)
+              .layoutWeight(1)
+
+              SymbolGlyph($r('sys.symbol.plus'))
+                .fontSize(18)
+                .fontColor([$r('sys.color.font_tertiary')])
+            }
+            .width('100%')
+            .padding({ left: 14, right: 16, top: 12, bottom: 12 })
+            .backgroundColor($r('sys.color.comp_background_list_card'))
+            .opacity(0.94)
+            .borderRadius(20)
+            .border({ width: 0.6, color: $r('sys.color.comp_divider') })
+            .shadow(ShadowStyle.OUTER_DEFAULT_XS)
+            .scale({
+              x: this.pressedTile === 2 ? 0.97 : 1.0,
+              y: this.pressedTile === 2 ? 0.97 : 1.0
+            })
+            .animation({ curve: curves.springMotion(0.3, 0.75) })
+            .onTouch((e: TouchEvent) => {
+              if (e.type === TouchType.Down) {
+                this.pressedTile = 2;
+              } else if (e.type === TouchType.Up || e.type === TouchType.Cancel) {
+                this.pressedTile = -1;
+              }
+            })
+            .onClick(() => {
+              this.showTextSheet = true;
+            })
+          }
+          .width('100%')
+
+          // Pending Selection Dock (appears smoothly when items are picked)
+          if (this.selectedFiles.length > 0) {
+            Column({ space: 10 }) {
+              Row() {
+                Text(`${this.s().pendingSend} · ${this.selectedFiles.length} (${formatBytes(this.totalSelectedBytes())})`)
+                  .fontSize(13)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor($r('sys.color.font_secondary'))
+                Blank()
+                Text(this.s().clearBtn)
+                  .fontSize(13)
+                  .fontColor($r('sys.color.warning'))
+                  .onClick(() => this.confirmClearQueue())
+              }
+              .width('100%')
+              .padding({ left: 6, right: 6 })
+
+              Column() {
+                ForEach(this.selectedFiles, (f: PendingSendFile, index: number) => {
+                  Row({ space: 12 }) {
+                    SymbolGlyph(f.textContent !== undefined ? $r('sys.symbol.message') : $r('sys.symbol.doc_text'))
+                      .fontSize(19)
+                      .fontColor([$r('sys.color.brand')])
+
+                    Column({ space: 2 }) {
+                      Text(f.textContent !== undefined ? f.textContent : f.fileName)
+                        .fontSize(14)
                         .fontWeight(FontWeight.Medium)
                         .fontColor($r('sys.color.font_primary'))
                         .maxLines(1)
                         .textOverflow({ overflow: TextOverflow.Ellipsis })
-                      if (peer.protocol === 'https') {
-                        SymbolGlyph($r('sys.symbol.lock_shield'))
-                          .fontSize(13)
-                          .fontColor([$r('sys.color.brand')])
-                      }
+                      Text(formatBytes(f.size))
+                        .fontSize(11)
+                        .fontColor($r('sys.color.font_secondary'))
                     }
-                    Text(`${peer.deviceModel || peer.deviceType} · ${peer.ip}:${peer.port}`)
-                      .fontSize(12)
-                      .fontColor($r('sys.color.font_secondary'))
-                  }
-                  .alignItems(HorizontalAlign.Start)
-                  .layoutWeight(1)
+                    .alignItems(HorizontalAlign.Start)
+                    .layoutWeight(1)
 
-                  Button({ type: ButtonType.Circle }) {
-                    SymbolGlyph(peer.isFavorite ? $r('sys.symbol.star_fill') : $r('sys.symbol.star'))
-                      .fontSize(16)
-                      .fontColor([peer.isFavorite ? '#FFB800' : $r('sys.color.font_tertiary')])
+                    Button({ type: ButtonType.Circle }) {
+                      SymbolGlyph($r('sys.symbol.xmark'))
+                        .fontSize(13)
+                        .fontColor([$r('sys.color.font_secondary')])
+                    }
+                    .width(26)
+                    .height(26)
+                    .backgroundColor($r('sys.color.comp_background_tertiary'))
+                    .onClick(() => LocalSendEngine.getInstance().removePendingSendFile(f.id))
                   }
-                  .width(34)
-                  .height(34)
-                  .backgroundColor(Color.Transparent)
-                  .onClick(() => {
-                    LocalSendEngine.getInstance().toggleFavorite(peer);
-                  })
+                  .width('100%')
+                  .padding({ left: 16, right: 14, top: 11, bottom: 11 })
+                  .transition(
+                    TransitionEffect.OPACITY
+                      .combine(TransitionEffect.scale({ x: 0.96, y: 0.96 }))
+                      .animation({ duration: 220, curve: Curve.FastOutSlowIn })
+                  )
 
-                  Button('发送', { type: ButtonType.Capsule })
-                    .height(34)
-                    .fontSize(13)
+                  if (index < this.selectedFiles.length - 1) {
+                    Divider()
+                      .color($r('sys.color.comp_divider'))
+                      .margin({ left: 46, right: 14 })
+                  }
+                }, (f: PendingSendFile) => f.id)
+
+                Divider()
+                  .color($r('sys.color.comp_divider'))
+
+                // Footer action: Share via Link QR
+                Row({ space: 8 }) {
+                  SymbolGlyph($r('sys.symbol.wifi'))
+                    .fontSize(16)
+                    .fontColor([$r('sys.color.brand')])
+                  Text(this.s().shareViaLinkBtn)
+                    .fontSize(14)
                     .fontWeight(FontWeight.Medium)
-                    .backgroundColor($r('sys.color.brand'))
-                    .fontColor('#FFFFFF')
-                    .padding({ left: 14, right: 14 })
-                    .onClick(() => this.sendToPeer(peer))
+                    .fontColor($r('sys.color.brand'))
                 }
                 .width('100%')
-                .padding({ left: 16, right: 14, top: 14, bottom: 14 })
-                .onClick(() => this.sendToPeer(peer))
-
-                if (index < this.peers.length - 1) {
-                  Divider()
-                    .color($r('sys.color.comp_divider'))
-                    .margin({ left: 70, right: 16 })
-                }
-              }, (peer: PeerDevice) => `${peer.fingerprint}_${peer.isFavorite ? '1' : '0'}`)
+                .height(44)
+                .justifyContent(FlexAlign.Center)
+                .onClick(() => {
+                  LocalSendEngine.getInstance().startWebDownloadShare([...this.selectedFiles]);
+                })
+              }
+              .width('100%')
+              .backgroundColor($r('sys.color.comp_background_list_card'))
+              .opacity(0.94)
+              .borderRadius(22)
+              .border({ width: 0.6, color: $r('sys.color.comp_divider') })
+              .shadow(ShadowStyle.OUTER_DEFAULT_XS)
             }
             .width('100%')
-            .backgroundColor($r('sys.color.comp_background_list_card'))
-            .borderRadius(20)
           }
+
+          // Nearby & Favorite Devices Section
+          Column({ space: 10 }) {
+            Row() {
+              Text(this.s().nearbyDevices)
+                .fontSize(14)
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('sys.color.font_secondary'))
+              Blank()
+              Text(this.scanning ? this.s().scanningText : this.s().tapToSendHint)
+                .fontSize(12)
+                .fontColor($r('sys.color.font_tertiary'))
+            }
+            .width('100%')
+            .padding({ left: 6, right: 6 })
+
+            if (this.peers.length === 0) {
+              Column({ space: 12 }) {
+                Column() {
+                  SymbolGlyph($r('sys.symbol.wifi'))
+                    .fontSize(28)
+                    .fontColor([$r('sys.color.brand')])
+                }
+                .width(56)
+                .height(56)
+                .borderRadius(28)
+                .backgroundColor('#140A59F7')
+                .justifyContent(FlexAlign.Center)
+
+                Text(this.s().noPeersTitle)
+                  .fontSize(15)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor($r('sys.color.font_primary'))
+
+                Text(this.s().noPeersDesc)
+                  .fontSize(12)
+                  .fontColor($r('sys.color.font_secondary'))
+                  .textAlign(TextAlign.Center)
+                  .padding({ left: 12, right: 12 })
+
+                Button(this.scanning ? this.s().scanningText : '扫描附近设备', { type: ButtonType.Capsule })
+                  .height(36)
+                  .fontSize(13)
+                  .fontWeight(FontWeight.Medium)
+                  .backgroundColor($r('sys.color.comp_background_tertiary'))
+                  .fontColor($r('sys.color.brand'))
+                  .padding({ left: 18, right: 18 })
+                  .enabled(!this.scanning)
+                  .onClick(() => this.refreshPeers())
+              }
+              .width('100%')
+              .padding({ top: 28, bottom: 28, left: 20, right: 20 })
+              .backgroundColor($r('sys.color.comp_background_list_card'))
+              .opacity(0.94)
+              .borderRadius(22)
+              .border({ width: 0.6, color: $r('sys.color.comp_divider') })
+              .shadow(ShadowStyle.OUTER_DEFAULT_XS)
+              .alignItems(HorizontalAlign.Center)
+            } else {
+              Column({ space: 10 }) {
+                ForEach(this.peers, (peer: PeerDevice) => {
+                  Row({ space: 12 }) {
+                    // Device icon badge
+                    Column() {
+                      SymbolGlyph(this.deviceSymbol(peer.deviceType))
+                        .fontSize(22)
+                        .fontColor([$r('sys.color.brand')])
+                    }
+                    .width(46)
+                    .height(46)
+                    .borderRadius(15)
+                    .backgroundColor('#140A59F7')
+                    .justifyContent(FlexAlign.Center)
+
+                    // Device details (spacious, never cramped)
+                    Column({ space: 4 }) {
+                      Row({ space: 6 }) {
+                        Text(peer.alias)
+                          .fontSize(16)
+                          .fontWeight(FontWeight.Medium)
+                          .fontColor($r('sys.color.font_primary'))
+                          .maxLines(1)
+                          .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        if (peer.protocol === 'https') {
+                          SymbolGlyph($r('sys.symbol.lock_shield'))
+                            .fontSize(13)
+                            .fontColor([$r('sys.color.brand')])
+                        }
+                      }
+                      Text(`${peer.deviceModel || peer.deviceType} · ${peer.ip}`)
+                        .fontSize(12)
+                        .fontColor($r('sys.color.font_secondary'))
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    }
+                    .alignItems(HorizontalAlign.Start)
+                    .layoutWeight(1)
+
+                    // Star favorite button
+                    Button({ type: ButtonType.Circle }) {
+                      SymbolGlyph(peer.isFavorite ? $r('sys.symbol.star_fill') : $r('sys.symbol.star'))
+                        .fontSize(16)
+                        .fontColor([peer.isFavorite ? '#FFB800' : $r('sys.color.font_tertiary')])
+                    }
+                    .width(34)
+                    .height(34)
+                    .backgroundColor(Color.Transparent)
+                    .onClick(() => {
+                      LocalSendEngine.getInstance().toggleFavorite(peer);
+                    })
+
+                    // Sleek circular send icon button
+                    Button({ type: ButtonType.Circle }) {
+                      SymbolGlyph($r('sys.symbol.paperplane_fill'))
+                        .fontSize(16)
+                        .fontColor(['#FFFFFF'])
+                    }
+                    .width(36)
+                    .height(36)
+                    .backgroundColor($r('sys.color.brand'))
+                    .onClick(() => this.sendToPeer(peer))
+                  }
+                  .width('100%')
+                  .padding({ left: 14, right: 14, top: 14, bottom: 14 })
+                  .backgroundColor($r('sys.color.comp_background_list_card'))
+                  .opacity(0.94)
+                  .borderRadius(20)
+                  .border({ width: 0.6, color: $r('sys.color.comp_divider') })
+                  .shadow(ShadowStyle.OUTER_DEFAULT_XS)
+                  .transition(
+                    TransitionEffect.OPACITY
+                      .combine(TransitionEffect.translate({ y: 12 }))
+                      .animation({ duration: 260, curve: Curve.FastOutSlowIn })
+                  )
+                  .onClick(() => this.sendToPeer(peer))
+                }, (peer: PeerDevice) => `${peer.fingerprint}_${peer.isFavorite ? '1' : '0'}`)
+              }
+              .width('100%')
+            }
+          }
+          .width('100%')
         }
         .width('100%')
+        .padding({ left: 16, right: 16, top: this.topSafeArea + 10, bottom: 100 + this.bottomSafeArea })
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: 8, bottom: 88 + this.bottomSafeArea })
+      .height('100%')
+      .align(Alignment.Top)
+      .scrollBar(BarState.Off)
+      .edgeEffect(EdgeEffect.Spring)
+
+      // Dedicated zero-size sheet hosts
+      Column()
+        .width(0)
+        .height(0)
+        .bindSheet($$this.showManualSheet, this.manualPeerSheet(), {
+          title: { title: '手动添加设备' },
+          showClose: true,
+          detents: [SheetSize.FIT_CONTENT],
+          dragBar: true,
+          blurStyle: BlurStyle.COMPONENT_ULTRA_THICK,
+          backgroundColor: Color.Transparent
+        })
+
+      Column()
+        .width(0)
+        .height(0)
+        .bindSheet($$this.showTextSheet, this.textComposerSheet(), {
+          title: { title: '发送文本消息' },
+          showClose: true,
+          detents: [SheetSize.FIT_CONTENT],
+          dragBar: true,
+          blurStyle: BlurStyle.COMPONENT_ULTRA_THICK,
+          backgroundColor: Color.Transparent
+        })
+
+      Column()
+        .width(0)
+        .height(0)
+        .bindSheet($$this.showPinSheet, this.pinPromptSheet(), {
+          title: { title: '需要 PIN 码' },
+          showClose: true,
+          detents: [SheetSize.FIT_CONTENT],
+          dragBar: true,
+          blurStyle: BlurStyle.COMPONENT_ULTRA_THICK,
+          backgroundColor: Color.Transparent,
+          onDisappear: () => {
+            AppStorage.setOrCreate<PinPromptRequest | null>(STORAGE_PIN_PROMPT, null);
+          }
+        })
     }
     .width('100%')
     .height('100%')
-    .scrollBar(BarState.Off)
-    .edgeEffect(EdgeEffect.Spring)
     .backgroundColor($r('sys.color.background_secondary'))
-    .bindSheet($$this.showPinSheet, this.pinPromptSheet(), {
-      title: { title: '需要 PIN 码' },
-      showClose: true,
-      detents: [SheetSize.FIT_CONTENT],
-      dragBar: true,
-      blurStyle: BlurStyle.COMPONENT_ULTRA_THICK,
-      backgroundColor: Color.Transparent,
-      onDisappear: () => {
-        AppStorage.setOrCreate<PinPromptRequest | null>(STORAGE_PIN_PROMPT, null);
-      }
-    })
   }
 }

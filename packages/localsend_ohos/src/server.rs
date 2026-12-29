@@ -1,11 +1,14 @@
 use crate::{device_type_to_str, parse_device_type, parse_protocol};
+use bytes::Bytes;
 use localsend::http::server::common::save::FileUploadTarget;
 use localsend::http::server::v2::{PrepareUploadDecisionV2, ServerEventV2, SessionEndReasonV2};
-use localsend::http::server::web::WebConfig;
+use localsend::http::server::web::{
+    WebConfig, WebDownloadConfig, WebDownloadEvent, WebI18n, WebMode, WebPages,
+};
 use localsend::http::server::{ServerConfigV2, ServerHandle, TlsConfig};
 use localsend::http::state::ClientInfo;
 use localsend::model::discovery::PROTOCOL_VERSION_V2;
-use localsend::model::transfer::FileDto;
+use localsend::model::transfer::{FileContent, FileDto};
 use napi_derive_ohos::napi;
 use napi_ohos::threadsafe_function::{ThreadsafeFunction, ThreadsafeFunctionCallMode};
 use napi_ohos::{Error, Result, Status};
@@ -14,6 +17,16 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::sync::{mpsc, oneshot, Mutex};
+
+#[napi(object)]
+pub struct WebShareFile {
+    pub id: String,
+    pub file_name: String,
+    pub size: f64,
+    pub file_type: String,
+    pub path: Option<String>,
+    pub text_content: Option<String>,
+}
 
 #[napi(object)]
 pub struct ServerConfig {
@@ -27,6 +40,16 @@ pub struct ServerConfig {
     pub private_key_pem: Option<String>,
     pub pin: Option<String>,
     pub verify_checksums: Option<bool>,
+    /// `"disabled"` (default), `"download"` (Share via Link), or `"upload"` (Receive via Link).
+    pub web_mode: Option<String>,
+    pub web_files: Option<Vec<WebShareFile>>,
+    pub web_pin: Option<String>,
+}
+
+#[derive(Clone)]
+enum WebFileSource {
+    Path(PathBuf),
+    Text(String),
 }
 
 struct RunningServer {
@@ -132,6 +155,63 @@ pub async fn start_server(
     let (event_tx, mut event_rx) = mpsc::channel::<ServerEventV2>(32);
     let (stop_tx, stop_rx) = oneshot::channel::<()>();
 
+    let mut web_sources: HashMap<String, WebFileSource> = HashMap::new();
+    let (web_mode, web_event_rx) = match config.web_mode.as_deref().unwrap_or("disabled") {
+        "download" => {
+            let mut dto_map: HashMap<String, FileDto> = HashMap::new();
+            if let Some(items) = config.web_files {
+                for item in items {
+                    if let Some(text) = item.text_content {
+                        web_sources.insert(item.id.clone(), WebFileSource::Text(text.clone()));
+                        dto_map.insert(
+                            item.id.clone(),
+                            FileDto {
+                                id: item.id,
+                                file_name: item.file_name,
+                                size: text.len() as u64,
+                                file_type: item.file_type,
+                                sha256: None,
+                                preview: Some(text),
+                                metadata: None,
+                            },
+                        );
+                    } else if let Some(path) = item.path {
+                        web_sources.insert(item.id.clone(), WebFileSource::Path(PathBuf::from(path)));
+                        dto_map.insert(
+                            item.id.clone(),
+                            FileDto {
+                                id: item.id,
+                                file_name: item.file_name,
+                                size: item.size.max(0.0) as u64,
+                                file_type: item.file_type,
+                                sha256: None,
+                                preview: None,
+                                metadata: None,
+                            },
+                        );
+                    }
+                }
+            }
+            let (web_tx, web_rx) = mpsc::channel::<WebDownloadEvent>(32);
+            (
+                WebMode::Download(WebDownloadConfig {
+                    files: dto_map,
+                    pin: config.web_pin,
+                    event_tx: web_tx,
+                }),
+                Some(web_rx),
+            )
+        }
+        "upload" => (WebMode::Upload, None),
+        _ => (WebMode::Disabled, None),
+    };
+
+    let web_config = WebConfig {
+        mode: web_mode,
+        i18n: WebI18n::default(),
+        pages: WebPages::default(),
+    };
+
     let handle = localsend::http::server::start_with_port(
         config.port as u16,
         tls,
@@ -148,11 +228,45 @@ pub async fn start_server(
             verify_checksums: config.verify_checksums.unwrap_or(true),
             event_tx,
         }),
-        WebConfig::default(),
+        web_config,
         stop_rx,
     )
     .await
     .map_err(|e| Error::new(Status::GenericFailure, format!("Failed to start server: {e}")))?;
+
+    if let Some(mut web_rx) = web_event_rx {
+        let sources = Arc::new(web_sources);
+        tokio::spawn(async move {
+            while let Some(ev) = web_rx.recv().await {
+                match ev {
+                    WebDownloadEvent::PrepareDownload { decision_tx, .. } => {
+                        let _ = decision_tx.send(true);
+                    }
+                    WebDownloadEvent::FileDownload {
+                        file_id,
+                        content_tx,
+                        ..
+                    } => {
+                        if let Some(source) = sources.get(&file_id) {
+                            match source {
+                                WebFileSource::Path(p) => {
+                                    let _ = content_tx.send(FileContent::Path(p.clone()));
+                                }
+                                WebFileSource::Text(t) => {
+                                    let (tx, rx) = mpsc::channel(2);
+                                    let data = Bytes::from(t.as_bytes().to_vec());
+                                    tokio::spawn(async move {
+                                        let _ = tx.send(data).await;
+                                    });
+                                    let _ = content_tx.send(FileContent::Stream(rx));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        });
+    }
 
     let bound_port = handle.port() as u32;
     let instance = Arc::new(RunningServer {

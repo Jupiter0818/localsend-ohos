@@ -1,9 +1,12 @@
+import { AppStrings, getStrings } from '../i18n/Strings';
 import { AppSettings, generateRandomAlias } from '../model/Types';
 import {
   LocalSendEngine,
   STORAGE_BOTTOM_SAFE_AREA,
+  STORAGE_LANGUAGE,
   STORAGE_SAVE_DIR,
-  STORAGE_SETTINGS
+  STORAGE_SETTINGS,
+  STORAGE_TOP_SAFE_AREA
 } from '../service/LocalSendEngine';
 
 @Component
@@ -14,10 +17,13 @@ export struct SettingsTab {
     https: true,
     quickSave: false,
     themeMode: 'system',
-    pin: ''
+    pin: '',
+    language: 'system'
   };
   @StorageProp(STORAGE_SAVE_DIR) saveDir: string = '';
+  @StorageProp(STORAGE_TOP_SAFE_AREA) topSafeArea: number = 0;
   @StorageProp(STORAGE_BOTTOM_SAFE_AREA) bottomSafeArea: number = 0;
+  @StorageProp(STORAGE_LANGUAGE) language: string = 'system';
 
   @State aliasInput: string = '';
   @State portInput: string = '53317';
@@ -25,7 +31,12 @@ export struct SettingsTab {
   @State httpsEnabled: boolean = true;
   @State quickSaveEnabled: boolean = false;
   @State themeMode: string = 'system';
+  @State langSelection: string = 'system';
   @State saving: boolean = false;
+
+  private s(): AppStrings {
+    return getStrings(this.language);
+  }
 
   aboutToAppear(): void {
     this.syncFromSettings();
@@ -42,6 +53,7 @@ export struct SettingsTab {
     this.httpsEnabled = this.settings.https;
     this.quickSaveEnabled = this.settings.quickSave;
     this.themeMode = this.settings.themeMode || 'system';
+    this.langSelection = this.settings.language || 'system';
   }
 
   private async selectThemeMode(mode: string): Promise<void> {
@@ -53,7 +65,24 @@ export struct SettingsTab {
         https: this.settings.https,
         quickSave: this.settings.quickSave,
         themeMode: mode,
-        pin: this.settings.pin
+        pin: this.settings.pin,
+        language: this.settings.language
+      },
+      false
+    );
+  }
+
+  private async selectLanguage(lang: string): Promise<void> {
+    this.langSelection = lang;
+    await LocalSendEngine.getInstance().updateSettings(
+      {
+        alias: this.settings.alias,
+        port: this.settings.port,
+        https: this.settings.https,
+        quickSave: this.settings.quickSave,
+        themeMode: this.settings.themeMode,
+        pin: this.settings.pin,
+        language: lang
       },
       false
     );
@@ -87,7 +116,8 @@ export struct SettingsTab {
         https: this.httpsEnabled,
         quickSave: this.quickSaveEnabled,
         themeMode: this.themeMode,
-        pin: this.pinInput.trim()
+        pin: this.pinInput.trim(),
+        language: this.langSelection
       },
       true
     );
@@ -96,11 +126,27 @@ export struct SettingsTab {
   }
 
   build() {
-    Scroll() {
+    Stack({ alignContent: Alignment.Top }) {
+      // Static top ambient glow cached as GPU layer
+      Column()
+        .width('100%')
+        .height(240)
+        .radialGradient({
+          center: ['25%', '10%'],
+          radius: '85%',
+          colors: [
+            ['#1E0A59F7', 0.0],
+            ['#0C00B4AA', 0.5],
+            ['#00000000', 1.0]
+          ]
+        })
+        .renderGroup(true)
+
+      Scroll() {
       Column({ space: 16 }) {
         // Large Title Header
         Row() {
-          Text('设置')
+          Text(this.s().tabSettings)
             .fontSize(30)
             .fontWeight(FontWeight.Bold)
             .fontColor($r('sys.color.font_primary'))
@@ -110,7 +156,7 @@ export struct SettingsTab {
 
         // Appearance / Dark-Light Mode Group
         Column({ space: 8 }) {
-          Text('外观主题')
+          Text(this.s().appearanceSection)
             .fontSize(14)
             .fontWeight(FontWeight.Medium)
             .fontColor($r('sys.color.font_secondary'))
@@ -118,43 +164,99 @@ export struct SettingsTab {
             .padding({ left: 8 })
 
           Row({ space: 8 }) {
-            Button('跟随系统', { type: ButtonType.Capsule })
+            Button(this.s().themeSystem, { type: ButtonType.Capsule })
               .layoutWeight(1)
               .height(36)
               .fontSize(13)
               .fontWeight(this.themeMode === 'system' ? FontWeight.Medium : FontWeight.Normal)
               .backgroundColor(this.themeMode === 'system' ? $r('sys.color.brand') : $r('sys.color.comp_background_tertiary'))
               .fontColor(this.themeMode === 'system' ? '#FFFFFF' : $r('sys.color.font_primary'))
+              .animation({ duration: 200, curve: Curve.FastOutSlowIn })
               .onClick(() => this.selectThemeMode('system'))
 
-            Button('浅色', { type: ButtonType.Capsule })
+            Button(this.s().themeLight, { type: ButtonType.Capsule })
               .layoutWeight(1)
               .height(36)
               .fontSize(13)
               .fontWeight(this.themeMode === 'light' ? FontWeight.Medium : FontWeight.Normal)
               .backgroundColor(this.themeMode === 'light' ? $r('sys.color.brand') : $r('sys.color.comp_background_tertiary'))
               .fontColor(this.themeMode === 'light' ? '#FFFFFF' : $r('sys.color.font_primary'))
+              .animation({ duration: 200, curve: Curve.FastOutSlowIn })
               .onClick(() => this.selectThemeMode('light'))
 
-            Button('深色', { type: ButtonType.Capsule })
+            Button(this.s().themeDark, { type: ButtonType.Capsule })
               .layoutWeight(1)
               .height(36)
               .fontSize(13)
               .fontWeight(this.themeMode === 'dark' ? FontWeight.Medium : FontWeight.Normal)
               .backgroundColor(this.themeMode === 'dark' ? $r('sys.color.brand') : $r('sys.color.comp_background_tertiary'))
               .fontColor(this.themeMode === 'dark' ? '#FFFFFF' : $r('sys.color.font_primary'))
+              .animation({ duration: 200, curve: Curve.FastOutSlowIn })
               .onClick(() => this.selectThemeMode('dark'))
           }
           .width('100%')
           .padding(12)
           .backgroundColor($r('sys.color.comp_background_list_card'))
-          .borderRadius(20)
+          .opacity(0.94)
+          .borderRadius(22)
+          .border({ width: 0.6, color: $r('sys.color.comp_divider') })
+          .shadow(ShadowStyle.OUTER_DEFAULT_XS)
+        }
+        .width('100%')
+
+        // Language Switcher Group
+        Column({ space: 8 }) {
+          Text(this.s().languageSection)
+            .fontSize(14)
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('sys.color.font_secondary'))
+            .width('100%')
+            .padding({ left: 8 })
+
+          Row({ space: 8 }) {
+            Button(this.s().langSystem, { type: ButtonType.Capsule })
+              .layoutWeight(1)
+              .height(36)
+              .fontSize(13)
+              .fontWeight(this.langSelection === 'system' ? FontWeight.Medium : FontWeight.Normal)
+              .backgroundColor(this.langSelection === 'system' ? $r('sys.color.brand') : $r('sys.color.comp_background_tertiary'))
+              .fontColor(this.langSelection === 'system' ? '#FFFFFF' : $r('sys.color.font_primary'))
+              .animation({ duration: 200, curve: Curve.FastOutSlowIn })
+              .onClick(() => this.selectLanguage('system'))
+
+            Button('中文', { type: ButtonType.Capsule })
+              .layoutWeight(1)
+              .height(36)
+              .fontSize(13)
+              .fontWeight(this.langSelection === 'zh' ? FontWeight.Medium : FontWeight.Normal)
+              .backgroundColor(this.langSelection === 'zh' ? $r('sys.color.brand') : $r('sys.color.comp_background_tertiary'))
+              .fontColor(this.langSelection === 'zh' ? '#FFFFFF' : $r('sys.color.font_primary'))
+              .animation({ duration: 200, curve: Curve.FastOutSlowIn })
+              .onClick(() => this.selectLanguage('zh'))
+
+            Button('English', { type: ButtonType.Capsule })
+              .layoutWeight(1)
+              .height(36)
+              .fontSize(13)
+              .fontWeight(this.langSelection === 'en' ? FontWeight.Medium : FontWeight.Normal)
+              .backgroundColor(this.langSelection === 'en' ? $r('sys.color.brand') : $r('sys.color.comp_background_tertiary'))
+              .fontColor(this.langSelection === 'en' ? '#FFFFFF' : $r('sys.color.font_primary'))
+              .animation({ duration: 200, curve: Curve.FastOutSlowIn })
+              .onClick(() => this.selectLanguage('en'))
+          }
+          .width('100%')
+          .padding(12)
+          .backgroundColor($r('sys.color.comp_background_list_card'))
+          .opacity(0.94)
+          .borderRadius(22)
+          .border({ width: 0.6, color: $r('sys.color.comp_divider') })
+          .shadow(ShadowStyle.OUTER_DEFAULT_XS)
         }
         .width('100%')
 
         // Group 1: Network & Identity
         Column({ space: 8 }) {
-          Text('设备与网络')
+          Text(this.s().networkSection)
             .fontSize(14)
             .fontWeight(FontWeight.Medium)
             .fontColor($r('sys.color.font_secondary'))
@@ -165,11 +267,11 @@ export struct SettingsTab {
             // Alias row
             Column({ space: 8 }) {
               Row() {
-                Text('设备名称')
+                Text(this.s().aliasLabel)
                   .fontSize(16)
                   .fontColor($r('sys.color.font_primary'))
                 Blank()
-                Text('随机生成')
+                Text(this.s().randomAliasBtn)
                   .fontSize(14)
                   .fontColor($r('sys.color.brand'))
                   .onClick(() => {
@@ -301,12 +403,15 @@ export struct SettingsTab {
           }
           .width('100%')
           .backgroundColor($r('sys.color.comp_background_list_card'))
-          .borderRadius(20)
+          .opacity(0.94)
+          .borderRadius(22)
+          .border({ width: 0.6, color: $r('sys.color.comp_divider') })
+          .shadow(ShadowStyle.OUTER_DEFAULT_XS)
         }
         .width('100%')
 
         // Save primary capsule button
-        Button(this.saving ? '正在重启服务...' : '保存并重启服务', { type: ButtonType.Capsule })
+        Button(this.saving ? this.s().restartingBtn : this.s().saveAndRestartBtn, { type: ButtonType.Capsule })
           .width('100%')
           .height(44)
           .fontSize(16)
@@ -318,7 +423,7 @@ export struct SettingsTab {
 
         // Group 2: Storage info
         Column({ space: 8 }) {
-          Text('存储与关于')
+          Text(this.s().storageSection)
             .fontSize(14)
             .fontWeight(FontWeight.Medium)
             .fontColor($r('sys.color.font_secondary'))
@@ -327,11 +432,11 @@ export struct SettingsTab {
 
           Column() {
             Column({ space: 4 }) {
-              Text('接收文件目录')
+              Text(this.s().saveDirLabel)
                 .fontSize(16)
                 .fontColor($r('sys.color.font_primary'))
                 .width('100%')
-              Text(this.saveDir || '初始化中...')
+              Text(this.saveDir || '...')
                 .fontSize(12)
                 .fontColor($r('sys.color.font_secondary'))
                 .width('100%')
@@ -344,7 +449,7 @@ export struct SettingsTab {
               .margin({ left: 16, right: 16 })
 
             Row() {
-              Text('内核协议')
+              Text(this.s().coreProtocolLabel)
                 .fontSize(16)
                 .fontColor($r('sys.color.font_primary'))
               Blank()
@@ -357,17 +462,24 @@ export struct SettingsTab {
           }
           .width('100%')
           .backgroundColor($r('sys.color.comp_background_list_card'))
-          .borderRadius(20)
+          .opacity(0.94)
+          .borderRadius(22)
+          .border({ width: 0.6, color: $r('sys.color.comp_divider') })
+          .shadow(ShadowStyle.OUTER_DEFAULT_XS)
         }
         .width('100%')
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: 8, bottom: 88 + this.bottomSafeArea })
+      .padding({ left: 16, right: 16, top: this.topSafeArea + 8, bottom: 96 + this.bottomSafeArea })
     }
     .width('100%')
     .height('100%')
+    .align(Alignment.Top)
     .scrollBar(BarState.Off)
     .edgeEffect(EdgeEffect.Spring)
+    }
+    .width('100%')
+    .height('100%')
     .backgroundColor($r('sys.color.background_secondary'))
   }
 }
